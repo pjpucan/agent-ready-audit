@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent-ready audit</title>
+<meta name="claude:search" content="A tool that audits an online store's product page for AI shopping agents such as ChatGPT and Gemini. Enter a product URL, or paste page HTML or a Shopify product JSON, and get a readiness score, the questions an agent can and cannot answer, what shoppers see that agents cannot, a prioritised fix list, and a Shopify Liquid snippet. Clean report layout with a large score on a yellow block.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef1f4);--slate:light-dark(#5a6673,#9aa6b2);--line:light-dark(#e3e7eb,#26303a);--soft:light-dark(#f4f6f8,#18202a);--y:#ffd84a;--bad:light-dark(#c0392b,#ff7b6b);--ok:light-dark(#1d7a46,#5fd08f);--mid:light-dark(#a8670a,#f0b44a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+main{max-width:1240px;margin:0 auto;padding:28px 20px 64px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 8px;font-weight:800;letter-spacing:-.02em}
+h2{font-size:24px;line-height:1.15;margin:0 0 14px;font-weight:800}
+p{margin:0 0 12px;max-width:70ch}
+.lede{color:var(--slate);font-size:17px}
+.top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:stretch;margin-top:22px}
+@media(max-width:860px){.top{grid-template-columns:minmax(0,1fr)}}
+.in{display:flex;flex-direction:column;gap:10px}
+label{font-weight:700;font-size:14px}
+textarea{width:100%;min-height:230px;flex:1;font:13px/1.45 ui-monospace,Menlo,monospace;padding:12px;border:1.5px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);resize:vertical}
+input[type=url]{width:100%;font:16px Manrope,sans-serif;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+textarea:focus,input:focus,button:focus-visible,a:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button{font:700 15px Manrope,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1.5px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.g{background:transparent;color:var(--ink);border-color:var(--line)}
+.hint{font-size:13px;color:var(--slate)}
+.hint a{color:inherit}
+.score{background:var(--y);color:#101418;border-radius:14px;padding:26px;display:flex;flex-direction:column;justify-content:space-between;gap:16px}
+.big{font-size:clamp(84px,14vw,148px);font-weight:800;line-height:.9;letter-spacing:-.04em}
+.big small{font-size:.28em;letter-spacing:0;font-weight:700}
+.verdict{font-size:20px;font-weight:800;line-height:1.2;margin:0}
+.bars{display:grid;gap:7px}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px;font-weight:600}
+.track{height:10px;background:rgba(16,20,24,.15);border-radius:5px;overflow:hidden}
+.fill{height:100%;background:#101418;border-radius:5px}
+section{margin-top:44px}
+.qs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.q{border:1.5px solid var(--line);border-radius:12px;padding:14px 16px}
+.q b{display:block;font-size:15px;margin-bottom:4px}
+.q .a{font-size:14px;color:var(--slate);overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:13px;font-weight:800;margin-bottom:6px}
+.y{color:var(--ok)}.n{color:var(--bad)}.p{color:var(--mid)}
+.fix{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:14px;padding:14px 0;border-top:1.5px solid var(--line)}
+.fix:last-child{border-bottom:1.5px solid var(--line)}
+.pts{font-weight:800;font-size:20px}
+.fix h3{margin:0 0 4px;font-size:16px}
+.fix p{margin:0;font-size:15px;color:var(--slate)}
+pre{background:var(--soft);border:1.5px solid var(--line);border-radius:10px;padding:16px;font:13px/1.5 ui-monospace,Menlo,monospace;max-height:520px}
+.passed{color:var(--slate);font-size:15px}
+.hd{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:10px;margin-bottom:12px}
+.hd h2{margin:0}
+.na{color:var(--slate)}
+.err{color:var(--bad);font-weight:700;font-size:14px;min-height:1em}
+</style>
+</head>
+<body>
+<main>
+<h1>Can an AI agent buy this product?</h1>
+<p class="lede">Shopping agents in ChatGPT, Gemini and Perplexity pick products from data they can read. Enter a product page to see what they see, what they can't answer, and the exact fixes.</p>
+
+<div class="top">
+  <div class="in">
+    <label for="url">Product page URL</label>
+    <div class="row"><input id="url" type="url" inputmode="url" placeholder="https://yourstore.com/products/..." style="flex:1 1 240px"><button class="g" id="go" type="button">Audit URL</button></div>
+    <p class="hint" id="mode">Checking whether this page can fetch stores for you...</p>
+    <label for="src">Or paste page HTML, or a Shopify product .json</label>
+    <textarea id="src" spellcheck="false"></textarea>
+    <div class="row"><button id="run" type="button">Run audit</button><button class="g" id="sample" type="button">Load sample</button><span class="err" id="err" role="status"></span></div>
+    <p class="hint" id="note">Showing a sample page for a made-up store.</p>
+  </div>
+  <div class="score" aria-live="polite">
+    <div>
+      <div class="big" id="num">0<small>/100</small></div>
+      <p class="verdict" id="verdict"></p>
+    </div>
+    <div class="bars" id="bars"></div>
+  </div>
+</div>
+
+<section>
+  <h2>What an agent can answer</h2>
+  <div class="qs" id="qs"></div>
+</section>
+
+<section id="gapsec">
+  <h2>On the page, but invisible to agents</h2>
+  <p>Shoppers can see these on the page, but none of it is in the structured data, so an agent can't use it.</p>
+  <div class="qs" id="gaps"></div>
+</section>
+
+<section>
+  <h2>Fix these first</h2>
+  <div id="fixes"></div>
+  <p class="passed" id="passed"></p>
+</section>
+
+<section>
+  <div class="hd"><h2>Shopify fix: snippets/agent-ready-product.liquid</h2><button class="g" id="copy" type="button">Copy snippet</button></div>
+  <p>Render it in your product template with <code>{% render 'agent-ready-product' %}</code> and remove the theme's old Product JSON-LD. Set the shipping and returns values at the top to match the store's policy.</p>
+  <pre id="liquid"></pre>
+</section>
+</main>
+
+<template id="sampleHtml"><!doctype html><html><head><title>Merino Rib Beanie – Northfold</title>
+<meta name="description" content="Our coziest beanie yet.">
+<meta property="og:title" content="Merino Rib Beanie">
+<meta property="og:type" content="product">
+<link rel="canonical" href="https://northfold.example/products/merino-rib-beanie">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Merino Rib Beanie","description":"Our coziest beanie yet.","image":["https://northfold.example/cdn/beanie.jpg"],"sku":"NF-BEAN-01","brand":{"@type":"Brand","name":"Northfold"},"offers":[{"@type":"Offer","price":"38.00","priceCurrency":"USD","availability":"https://schema.org/InStock","url":"https://northfold.example/products/merino-rib-beanie?variant=1"},{"@type":"Offer","price":"38.00","priceCurrency":"USD","url":"https://northfold.example/products/merino-rib-beanie?variant=2"}]}</script>
+</head><body><h1>Merino Rib Beanie</h1><img src="beanie.jpg" alt=""><img src="beanie-2.jpg"><img src="beanie-3.jpg" alt="Beanie in charcoal, folded cuff"><p>Our coziest beanie yet.</p><p>4.7 out of 5 · 212 reviews</p><p>Free shipping on orders over $75. 30-day returns, no questions asked.</p></body></html></template>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const typeIs=(o,t)=>{const x=o&&o['@type'];return Array.isArray(x)?x.includes(t):x===t};
+const arr=x=>x==null?[]:Array.isArray(x)?x:[x];
+const txt=s=>String(s||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim();
+
+function collect(doc){
+  const out=[];
+  const walk=o=>{if(!o||typeof o!=='object')return;if(Array.isArray(o))return o.forEach(walk);out.push(o);if(o['@graph'])walk(o['@graph'])};
+  let bad=0;
+  doc.querySelectorAll('script[type="application/ld+json"]').forEach(s=>{try{walk(JSON.parse(s.textContent))}catch(e){bad++}});
+  return {nodes:out,bad};
+}
+
+// Shopify /products/<handle>.json -> {product}
+function parseShopify(s){try{const j=JSON.parse(s);return j&&j.product&&j.product.variants?j.product:null}catch(e){return null}}
+
+// Visible page text, without scripts, styles and templates
+function visibleText(doc){
+  const b=doc.body?.cloneNode(true);if(!b)return '';
+  b.querySelectorAll('script,style,noscript,template,svg').forEach(n=>n.remove());
+  const w=doc.createTreeWalker(b,4),out=[];let n;
+  while(n=w.nextNode())out.push(n.nodeValue);
+  return out.join(' ').replace(/\s+/g,' ');
+}
+
+// Things a shopper can read on the page that agents may need
+function findOnPage(t){
+  const m=(re)=>{const x=t.match(re);return x?x[0].replace(/[\s\-\u2013\u00b7,:;(]+$/,'').trim():''};
+  return {
+    rating:m(/\b[1-5][.,]\d{1,2}\s*(?:out of 5|\/\s*5|stars?|·|\()[^.]{0,30}?\d[\d,.]*\s*(?:reviews?|ratings?|beoordelingen|bewertungen|avis)/i)||m(/\(?\d[\d,.]*\)?\s*(?:reviews?|ratings?)\b/i),
+    ship:m(/free (?:shipping|delivery)[^.!|]{0,40}\b|(?:ships?|dispatch(?:ed)?|delivery) (?:with|within|in|by|same[- ]day)[^.!|]{0,50}\b|same[- ]day dispatch|gratis verzending[^.!|]{0,30}\b/i),
+    ret:m(/\d{1,3}[- ]day(?:s)? (?:return|money[- ]back)[^.!|]{0,40}\b|return(?:s| within)[^.!|]{0,10}\b\d{1,3} days[^.!|]{0,30}\b|\d{1,3} dagen retour[^.!|]{0,30}\b/i),
+    tiers:m(/(?:save|bespaar)\s*[€$£]\s?\d[\d.,]*|[€$£]\s?\d[\d.,]*\s*\/\s*(?:piece|pc|stuk|each)|buy \d+ get \d+|\d+\s*(?:pieces|pack|stuks)[^.!|]{0,20}?[€$£]\s?\d[\d.,]*(?:\s*\/\s*(?:piece|pc|stuk|each))?/i),
+    stock:m(/only \d+ left|in stock|out of stock|sold out|low stock|op voorraad|uitverkocht/i)
+  };
+}
+
+function audit(input){
+  const raw=input.html||'';
+  const sp=input.json||null;
+  const doc=new DOMParser().parseFromString(raw||'<html></html>','text/html');
+  const {nodes,bad}=collect(doc);
+  const group=nodes.find(n=>typeIs(n,'ProductGroup'));
+  let prod=group||nodes.find(n=>typeIs(n,'Product'));
+  const variants=group?arr(group.hasVariant):[];
+  const items=prod?[prod,...variants]:[];
+  const offers=items.flatMap(i=>arr(i.offers)).flatMap(o=>typeIs(o,'AggregateOffer')?[o,...arr(o.offers)]:[o]);
+  const org=nodes.find(n=>typeIs(n,'Organization')||typeIs(n,'OnlineStore'));
+  const meta=n=>doc.querySelector(`meta[name="${n}"],meta[property="${n}"]`)?.content||'';
+  const pick=k=>items.map(i=>i[k]).find(v=>v!=null&&v!=='');
+  const hasHtml=!!raw;
+  const jsonOnly=!hasHtml&&!!sp;
+  // Shopify catalog data feeds Shopify's own agent channels (UCP / Catalog), so it counts for IDs and alts
+  const spV=sp?sp.variants:[];
+  const spBar=spV.filter(v=>v.barcode&&String(v.barcode).trim()).length;
+  const ids=['gtin','gtin8','gtin12','gtin13','gtin14','mpn'].map(k=>pick(k)||offers.map(o=>o[k]).find(Boolean)).find(Boolean)||(sp&&spBar===spV.length&&spV.length?spV[0].barcode:'');
+  const sku=pick('sku')||offers.map(o=>o.sku).find(Boolean)||spV.map(v=>v.sku).find(Boolean);
+  let price=offers.map(o=>o.price??o.lowPrice).find(v=>v!=null);
+  let cur=offers.map(o=>o.priceCurrency).find(Boolean);
+  if(jsonOnly){price=spV[0]?.price;cur=spV[0]?.price_currency||''}
+  const avail=offers.map(o=>o.availability).filter(Boolean);
+  const ship=offers.map(o=>o.shippingDetails).find(Boolean)||org?.shippingDetails||org?.hasShippingService;
+  const ret=offers.map(o=>o.hasMerchantReturnPolicy).find(Boolean)||prod?.hasMerchantReturnPolicy||org?.hasMerchantReturnPolicy;
+  const rating=pick('aggregateRating');
+  const reviews=items.flatMap(i=>arr(i.review)).length;
+  const desc=jsonOnly?txt(sp.body_html):txt(prod?.description);
+  const name=jsonOnly?sp.title.trim():prod?.name;
+  const brand=jsonOnly?sp.vendor:(prod?.brand?.name||(typeof prod?.brand==='string'?prod.brand:''));
+  let attrs=['color','size','material','pattern','additionalProperty','variesBy'].filter(k=>pick(k)!=null);
+  if(jsonOnly&&sp.options?.some(o=>o.values?.length>1))attrs=sp.options.map(o=>o.name);
+  const imgs=[...doc.querySelectorAll('img')];
+  const title=(name||'').trim().toLowerCase();
+  const goodAlt=a=>{a=(a||'').trim();return a.length>3&&a.toLowerCase()!==title};
+  let altN=imgs.length,altOk=imgs.filter(i=>goodAlt(i.getAttribute('alt'))).length;
+  if(sp&&sp.images?.length){altN=sp.images.length;altOk=sp.images.filter(i=>goodAlt(i.alt)).length}
+  const canon=doc.querySelector('link[rel="canonical"]')?.getAttribute('href')||'';
+  const og=meta('og:title')&&meta('og:type');
+  const ans=a=>a&&typeof a==='object'?txt(a.name||a.value||''):txt(a);
+  const seen=hasHtml?findOnPage(visibleText(doc)):{};
+
+  const C=[
+   {k:'data',cat:'Product data',w:14,ok:!!prod||jsonOnly,na:false,t:'Add Product structured data',f:'No Product JSON-LD was found, so agents have to guess from page text. This is the single biggest fix.'+(bad?` ${bad} JSON-LD block(s) failed to parse.`:'')},
+   {k:'desc',cat:'Product data',w:8,ok:desc.length>=150,part:desc.length>=40,t:'Write a factual description of 150+ characters',f:`The description is ${desc.length} characters. Agents compare specs, so list materials, dimensions, fit and care, not just a tagline.`},
+   {k:'brand',cat:'Product data',w:5,ok:!!brand,t:'Name the brand',f:'Add brand.name so agents can match requests that name the brand.'},
+   {k:'id',cat:'Product data',w:9,ok:!!ids,part:!!sku||spBar>0,t:'Add GTIN or MPN identifiers',f:(sp?`${spBar} of ${spV.length} variants have a barcode in Shopify. `:'')+'Without a barcode (GTIN) or MPN, agents cannot confirm this is the exact item a shopper asked for or compare it across stores. In Shopify, fill each variant’s Barcode field.'},
+   {k:'attr',cat:'Product data',w:7,ok:attrs.length>=2||variants.length>0||(jsonOnly&&attrs.length>0),part:attrs.length===1,t:'Expose variant attributes',f:'Options such as size, length or colour should be machine-readable per variant (ProductGroup with hasVariant, or additionalProperty) so an agent can pick the right one.'},
+   {k:'price',cat:'Offer',w:10,ok:price!=null&&!!cur,part:price!=null,t:'Give a price with currency',f:'Every offer needs price and priceCurrency.'},
+   {k:'stock',cat:'Offer',w:9,na:jsonOnly,ok:offers.length>0&&avail.length===offers.length,part:avail.length>0,t:'Mark availability on every variant',f:`${avail.length} of ${offers.length} offers say whether they are in stock. Agents skip items they cannot confirm are buyable.`},
+   {k:'ship',cat:'Offer',w:10,na:jsonOnly,ok:!!ship,t:'Publish shipping cost and delivery time',f:(seen.ship?`The page says “${seen.ship}”, but agents can’t read that. `:'')+'Add OfferShippingDetails with rate, destination and handling and transit times.'},
+   {k:'ret',cat:'Offer',w:9,na:jsonOnly,ok:!!ret,t:'Publish the return policy',f:(seen.ret?`The page says “${seen.ret}”, but agents can’t read that. `:'')+'Add MerchantReturnPolicy (return window, fees, method).'},
+   {k:'rev',cat:'Trust',w:8,na:jsonOnly,ok:!!rating,part:reviews>0,t:'Expose ratings and reviews',f:(seen.rating?`The page shows “${seen.rating}”, but it isn’t in the data. `:'')+'Add aggregateRating from your reviews app. Agents weigh social proof when shortlisting.'},
+   {k:'img',cat:'Trust',w:5,ok:altN>0&&altOk/altN>=.8,part:altOk>0,t:'Describe images with alt text',f:`${altOk} of ${altN} product images have alt text that says more than the product name. Multimodal agents read it to understand colour and style.`},
+   {k:'page',cat:'Trust',w:6,na:jsonOnly,ok:!!canon&&!!og&&meta('description').length>=50,part:!!canon||!!og,t:'Fix canonical, Open Graph and meta description',f:'A canonical URL, og tags and a real meta description help agents dedupe and summarise the page.'}
+  ];
+  let got=0,tot=0;
+  C.forEach(c=>{c.na=!!c.na;c.st=c.na?'u':c.ok?'y':c.part?'p':'n';c.got=c.na?0:c.ok?c.w:c.part?Math.round(c.w/2):0;if(!c.na){got+=c.got;tot+=c.w}});
+  const score=Math.round(got/tot*100);
+
+  const gaps=[
+    ['Ratings and reviews',seen.rating&&!rating,seen.rating],
+    ['Shipping terms',seen.ship&&!ship,seen.ship],
+    ['Return policy',seen.ret&&!ret,seen.ret],
+    ['Bundle or quantity pricing',seen.tiers&&!offers.some(o=>o.priceSpecification||typeIs(o,'AggregateOffer')),seen.tiers],
+    ['Stock status',seen.stock&&avail.length<offers.length,seen.stock]
+  ].filter(g=>g[1]);
+
+  const U='Not checked: needs the page';
+  const Q=[
+   ['What is it?',!!name&&desc.length>=40,name?`${esc(name)}${brand?' by '+esc(brand):''}`:'No product data found'],
+   ['How much is it?',price!=null&&!!cur,price!=null?`${esc(price)} ${esc(cur||'(no currency)')}`:'No price in structured data'],
+   ['Is it in stock?',jsonOnly?null:avail.length===offers.length&&offers.length>0,jsonOnly?U:avail.length?`${avail.length} of ${offers.length} variants say so`:'Unknown'],
+   ['Which variant fits me?',C[4].ok,variants.length?`${variants.length} variants described`:attrs.length?esc(attrs.join(', ')):'No sizes or colours in data'],
+   ['Will it arrive in time?',jsonOnly?null:!!ship,jsonOnly?U:ship?'Shipping details published':'No shipping data'],
+   ['Can I return it?',jsonOnly?null:!!ret,jsonOnly?U:ret?'Return policy published':'No return policy data'],
+   ['Is it any good?',jsonOnly?null:!!rating,jsonOnly?U:rating?`${esc(ans(rating.ratingValue))} stars from ${esc(ans(rating.reviewCount||rating.ratingCount))} reviews`:'No ratings in data'],
+   ['Is it the exact item I want?',!!ids,ids?`ID ${esc(ids)}`:sku?`Only a store SKU (${esc(sku)})`:'No identifiers']
+  ];
+  return {score,C,Q,gaps,jsonOnly,hasLd:!!prod};
+}
+
+function render(r){
+  $('num').innerHTML=`${r.score}<small>/100</small>`;
+  const v=r.score>=85?'Agent-ready. Agents can find, compare and buy this product.':r.score>=60?'Partly ready. Agents can find it but will lose confidence before buying.':r.score>=30?'Mostly invisible. Agents will usually pick a competitor with cleaner data.':'Not readable by agents yet.';
+  $('verdict').textContent=r.jsonOnly?'Product data only. '+v+' Shipping, returns, reviews and stock need the full page.':v;
+  const cats=['Product data','Offer','Trust'];
+  $('bars').innerHTML=cats.map(c=>{const xs=r.C.filter(x=>x.cat===c&&!x.na);if(!xs.length)return `<div class="bar"><span>${c}</span><div class="track"></div><span>n/a</span></div>`;const w=xs.reduce((a,x)=>a+x.w,0),g=xs.reduce((a,x)=>a+x.got,0);return `<div class="bar"><span>${c}</span><div class="track"><div class="fill" style="width:${Math.round(g/w*100)}%"></div></div><span>${g}/${w}</span></div>`}).join('');
+  $('qs').innerHTML=r.Q.map(([q,ok,a])=>`<div class="q"><span class="tag ${ok===null?'na':ok?'y':'n'}">${ok===null?'Not checked':ok?'Answers':'Can’t answer'}</span><b>${q}</b><div class="a">${a}</div></div>`).join('');
+  $('gapsec').hidden=!r.gaps.length;
+  $('gaps').innerHTML=r.gaps.map(([k,,s])=>`<div class="q"><span class="tag n">Missing from data</span><b>${k}</b><div class="a">“${esc(s)}”</div></div>`).join('');
+  const bad=r.C.filter(c=>c.st==='n'||c.st==='p').sort((a,b)=>(b.w-b.got)-(a.w-a.got));
+  $('fixes').innerHTML=bad.length?bad.map(c=>`<div class="fix"><div class="pts ${c.st}">+${c.w-c.got}</div><div><h3>${esc(c.t)}</h3><p>${esc(c.f)}</p></div></div>`).join(''):'<p>Nothing to fix. This page gives agents everything they need.</p>';
+  const good=r.C.filter(c=>c.st==='y').map(c=>c.t.toLowerCase());
+  $('passed').textContent=good.length?'Already passing: '+good.join('; ')+'.':'';
+}
+
+function fromText(s){
+  s=s.trim();
+  const j=s.startsWith('{')?parseShopify(s):null;
+  return j?{json:j}:{html:s};
+}
+
+function run(){
+  const h=$('src').value.trim();
+  $('err').textContent='';
+  if(!h){$('err').textContent='Paste the page HTML or product JSON first.';return}
+  const inp=fromText(h);
+  if(!inp.html&&!inp.json){$('err').textContent='That JSON isn’t a Shopify product.';return}
+  render(audit(inp));
+  $('note').textContent=inp.json?'Results for the Shopify product JSON you pasted.':'Results for the HTML you pasted.';
+  try{localStorage.setItem('ar-src',h.slice(0,400000))}catch(e){}
+}
+
+let api=false;
+async function probe(){
+  try{const r=await fetch('/api/health');api=r.ok&&(await r.json()).ok===true}catch(e){api=false}
+  $('mode').textContent=api?'Enter a product URL and press Audit URL. The page and its Shopify product data are fetched for you.':'This preview can’t reach other sites. Open the product page, view its source (Ctrl+U, or Cmd+Option+U on Mac), and paste it below. On Shopify you can also paste the page’s .json (add .json to the product URL).';
+  $('go').textContent=api?'Audit URL':'Open page';
+}
+async function auditUrl(){
+  const u=$('url').value.trim();
+  $('err').textContent='';
+  if(!/^https?:\/\/[^/]+\/.+/.test(u)){$('err').textContent='Enter a full product URL starting with https://';return}
+  if(!api){const l=document.createElement('a');l.href=u;l.target='_blank';l.rel='noopener';l.click();return}
+  $('go').disabled=true;$('go').textContent='Fetching...';
+  try{
+    const r=await fetch('/api/fetch?url='+encodeURIComponent(u));
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.error||'Fetch failed');
+    const j=d.json?parseShopify(d.json):null;
+    if(!d.html&&!j)throw new Error('The store returned nothing readable.');
+    render(audit({html:d.html||'',json:j}));
+    $('src').value=d.html||d.json||'';
+    $('note').textContent=`Results for ${u}`+(j?' (page plus Shopify product data).':'.');
+  }catch(e){$('err').textContent=e.message}
+  finally{$('go').disabled=false;$('go').textContent='Audit URL'}
+}
+
+$('run').addEventListener('click',run);
+$('go').addEventListener('click',auditUrl);
+$('url').addEventListener('keydown',e=>{if(e.key==='Enter')auditUrl()});
+$('sample').addEventListener('click',()=>{$('src').value=$('sampleHtml').innerHTML.trim();render(audit({html:$('src').value}));$('note').textContent='Showing a sample page for a made-up store.'});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('liquid').textContent);$('copy').textContent='Copied'}catch(e){$('copy').textContent='Select and copy manually'}setTimeout(()=>$('copy').textContent='Copy snippet',2000)});
+
+const L=[
+"{%- comment -%} Agent-ready Product JSON-LD. Edit these to match your policy. {%- endcomment -%}",
+"{%- liquid",
+"  assign ship_country = 'US'",
+"  assign ship_rate = '0.00'",
+"  assign handling_days = 1",
+"  assign transit_days = 5",
+"  assign return_days = 30",
+"  assign currency = cart.currency.iso_code",
+"-%}",
+"<script type=\"application/ld+json\">",
+"{",
+"  \"@context\": \"https://schema.org\",",
+"  \"@type\": \"ProductGroup\",",
+"  \"productGroupID\": {{ product.id | json }},",
+"  \"name\": {{ product.title | json }},",
+"  \"description\": {{ product.description | strip_html | strip_newlines | json }},",
+"  \"url\": {{ request.origin | append: product.url | json }},",
+"  \"brand\": { \"@type\": \"Brand\", \"name\": {{ product.vendor | json }} },",
+"  \"image\": [{% for m in product.images limit: 6 %}{{ m | image_url: width: 1200 | prepend: 'https:' | json }}{% unless forloop.last %},{% endunless %}{% endfor %}],",
+"  \"variesBy\": [{% for o in product.options %}{{ o | json }}{% unless forloop.last %},{% endunless %}{% endfor %}],",
+"  {%- if product.metafields.reviews.rating.value != blank %}",
+"  \"aggregateRating\": {",
+"    \"@type\": \"AggregateRating\",",
+"    \"ratingValue\": {{ product.metafields.reviews.rating.value.rating | json }},",
+"    \"bestRating\": {{ product.metafields.reviews.rating.value.scale_max | json }},",
+"    \"reviewCount\": {{ product.metafields.reviews.rating_count.value | json }}",
+"  },",
+"  {%- endif %}",
+"  \"hasVariant\": [",
+"  {%- for variant in product.variants %}",
+"    {",
+"      \"@type\": \"Product\",",
+"      \"name\": {{ product.title | append: ' - ' | append: variant.title | json }},",
+"      \"sku\": {{ variant.sku | json }},",
+"      {%- if variant.barcode != blank %}\"gtin\": {{ variant.barcode | json }},{% endif %}",
+"      {%- if variant.image %}\"image\": {{ variant.image | image_url: width: 1200 | prepend: 'https:' | json }},{% endif %}",
+"      \"additionalProperty\": [",
+"        {%- for o in product.options %}",
+"        { \"@type\": \"PropertyValue\", \"name\": {{ o | json }}, \"value\": {{ variant.options[forloop.index0] | json }} }{% unless forloop.last %},{% endunless %}",
+"        {%- endfor %}",
+"      ],",
+"      \"offers\": {",
+"        \"@type\": \"Offer\",",
+"        \"url\": {{ request.origin | append: variant.url | json }},",
+"        \"price\": {{ variant.price | divided_by: 100.0 | json }},",
+"        \"priceCurrency\": {{ currency | json }},",
+"        \"availability\": \"https://schema.org/{% if variant.available %}InStock{% else %}OutOfStock{% endif %}\",",
+"        \"itemCondition\": \"https://schema.org/NewCondition\",",
+"        \"shippingDetails\": {",
+"          \"@type\": \"OfferShippingDetails\",",
+"          \"shippingRate\": { \"@type\": \"MonetaryAmount\", \"value\": {{ ship_rate | json }}, \"currency\": {{ currency | json }} },",
+"          \"shippingDestination\": { \"@type\": \"DefinedRegion\", \"addressCountry\": {{ ship_country | json }} },",
+"          \"deliveryTime\": {",
+"            \"@type\": \"ShippingDeliveryTime\",",
+"            \"handlingTime\": { \"@type\": \"QuantitativeValue\", \"minValue\": 0, \"maxValue\": {{ handling_days }}, \"unitCode\": \"DAY\" },",
+"            \"transitTime\": { \"@type\": \"QuantitativeValue\", \"minValue\": 1, \"maxValue\": {{ transit_days }}, \"unitCode\": \"DAY\" }",
+"          }",
+"        },",
+"        \"hasMerchantReturnPolicy\": {",
+"          \"@type\": \"MerchantReturnPolicy\",",
+"          \"applicableCountry\": {{ ship_country | json }},",
+"          \"returnPolicyCategory\": \"https://schema.org/MerchantReturnFiniteReturnWindow\",",
+"          \"merchantReturnDays\": {{ return_days }},",
+"          \"returnMethod\": \"https://schema.org/ReturnByMail\",",
+"          \"returnFees\": \"https://schema.org/FreeReturn\"",
+"        }",
+"      }",
+"    }{% unless forloop.last %},{% endunless %}",
+"  {%- endfor %}",
+"  ]",
+"}",
+"</"+"script>"];
+$('liquid').textContent=L.join('\n');
+let saved='';try{saved=localStorage.getItem('ar-src')||''}catch(e){}
+if(saved){$('src').value=saved;$('note').textContent='Your last pasted page.'}else $('src').value=$('sampleHtml').innerHTML.trim();
+render(audit(fromText($('src').value)));
+probe();
+}
+</script>
+</body>
+</html>
