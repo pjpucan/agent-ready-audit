@@ -26,3 +26,7 @@ wrangler deploy    # deploys to your Cloudflare account (free plan is fine)
 ```
 
 `src/index.html` also works on its own as a static page (paste mode only).
+
+## Shopify app
+
+`shopify-app/` is the Shopify app version: it runs inside the Shopify admin, reads products through the Admin API, edits barcodes, alt text, vendor and SEO descriptions in place, and adds the agent-ready JSON-LD through a theme app embed. See [shopify-app/README.md](shopify-app/README.md).
