@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agent-ready audit</title>
-<meta name="claude:search" content="A tool that audits an online store's product page for AI shopping agents such as ChatGPT and Gemini. Enter a product URL, or paste page HTML or a Shopify product JSON, and get a readiness score, the questions an agent can and cannot answer, what shoppers see that agents cannot, a prioritised fix list, and a Shopify Liquid snippet. Clean report layout with a large score on a yellow block.">
+<meta name="claude:search" content="A tool that audits any online store's product page for AI shopping agents such as ChatGPT and Gemini. Enter a product URL, or paste page HTML or a Shopify product JSON, and get a readiness score, the questions an agent can and cannot answer, what shoppers see that agents cannot, a ranked fix list, and a fix snippet for Shopify, WooCommerce or any site as JSON-LD. Clean report layout with a large score on a yellow block.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -55,6 +55,7 @@ pre{background:var(--soft);border:1.5px solid var(--line);border-radius:10px;pad
 .hd{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:10px;margin-bottom:12px}
 .hd h2{margin:0}
 .na{color:var(--slate)}
+.tabs{margin:6px 0 14px}.tabs [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .err{color:var(--bad);font-weight:700;font-size:14px;min-height:1em}
 </style>
 </head>
@@ -100,9 +101,15 @@ pre{background:var(--soft);border:1.5px solid var(--line);border-radius:10px;pad
 </section>
 
 <section>
-  <div class="hd"><h2>Shopify fix: snippets/agent-ready-product.liquid</h2><button class="g" id="copy" type="button">Copy snippet</button></div>
-  <p>Render it in your product template with <code>{% render 'agent-ready-product' %}</code> and remove the theme's old Product JSON-LD. Set the shipping and returns values at the top to match the store's policy.</p>
-  <pre id="liquid"></pre>
+  <div class="hd"><h2>The fix, for your platform</h2><button class="g" id="copy" type="button">Copy snippet</button></div>
+  <p class="hint" id="plat"></p>
+  <div class="row tabs" role="group" aria-label="Platform">
+    <button class="g" type="button" data-tab="shopify" aria-pressed="false">Shopify</button>
+    <button class="g" type="button" data-tab="woo" aria-pressed="false">WooCommerce</button>
+    <button class="g" type="button" data-tab="jsonld" aria-pressed="false">Any site (JSON-LD)</button>
+  </div>
+  <p id="howto"></p>
+  <pre id="liquid" hidden></pre><pre id="woo" hidden></pre><pre id="jsonld" hidden></pre>
 </section>
 </main>
 
@@ -152,6 +159,20 @@ function findOnPage(t){
     tiers:m(/(?:save|bespaar)\s*[€$£]\s?\d[\d.,]*|[€$£]\s?\d[\d.,]*\s*\/\s*(?:piece|pc|stuk|each)|buy \d+ get \d+|\d+\s*(?:pieces|pack|stuks)[^.!|]{0,20}?[€$£]\s?\d[\d.,]*(?:\s*\/\s*(?:piece|pc|stuk|each))?/i),
     stock:m(/only \d+ left|in stock|out of stock|sold out|low stock|op voorraad|uitverkocht/i)
   };
+}
+
+function detectPlatform(raw,sp){
+  if(sp)return 'shopify';
+  const t=raw.slice(0,600000);
+  if(/cdn\.shopify\.com|Shopify\.theme|shopify-section|myshopify\.com/i.test(t))return 'shopify';
+  if(/wp-content\/plugins\/woocommerce|class="[^"]*woocommerce|wc-block|woocommerce-product/i.test(t))return 'woo';
+  if(/cdn\d*\.bigcommerce\.com|BCData/i.test(t))return 'bigcommerce';
+  if(/Magento_|mage\/cookies|data-mage-init/i.test(t))return 'magento';
+  if(/static\.wixstatic\.com|wix-code|X-Wix/i.test(t))return 'wix';
+  if(/static1\.squarespace\.com|Squarespace\./i.test(t))return 'squarespace';
+  if(/prestashop/i.test(t))return 'prestashop';
+  if(/wp-content|wp-includes/i.test(t))return 'wordpress';
+  return raw?'custom':'unknown';
 }
 
 function audit(input){
@@ -234,7 +255,14 @@ function audit(input){
    ['Is it any good?',jsonOnly?null:!!rating,jsonOnly?U:rating?`${esc(ans(rating.ratingValue))} stars from ${esc(ans(rating.reviewCount||rating.ratingCount))} reviews`:'No ratings in data'],
    ['Is it the exact item I want?',!!ids,ids?`ID ${esc(ids)}`:sku?`Only a store SKU (${esc(sku)})`:'No identifiers']
   ];
-  return {score,C,Q,gaps,jsonOnly,hasLd:!!prod};
+  const num=s=>{const x=String(s||'').match(/\d[\d,.]*/g);return x||[]};
+  const rv=seen.rating?num(seen.rating):[];
+  const facts={name:name||doc.querySelector('h1')?.textContent.trim()||'',desc,brand:brand||'',sku:sku||'',price:price??'',cur:cur||'',
+    url:canon||meta('og:url')||'',image:meta('og:image')||'',
+    rating:rating?ans(rating.ratingValue):(rv.length>1&&/[.,]/.test(rv[0])?rv[0].replace(',','.'):''),
+    count:rating?ans(rating.reviewCount||rating.ratingCount):(rv.length?rv[rv.length-1].replace(/[,.]/g,''):''),
+    multi:variants.length>1||offers.length>1||spV.length>1};
+  return {score,C,Q,gaps,jsonOnly,hasLd:!!prod,platform:detectPlatform(raw,sp),facts};
 }
 
 function render(r){
@@ -250,6 +278,43 @@ function render(r){
   $('fixes').innerHTML=bad.length?bad.map(c=>`<div class="fix"><div class="pts ${c.st}">+${c.w-c.got}</div><div><h3>${esc(c.t)}</h3><p>${esc(c.f)}</p></div></div>`).join(''):'<p>Nothing to fix. This page gives agents everything they need.</p>';
   const good=r.C.filter(c=>c.st==='y').map(c=>c.t.toLowerCase());
   $('passed').textContent=good.length?'Already passing: '+good.join('; ')+'.':'';
+  $('jsonld').textContent=jsonLd(r.facts);
+  const P={shopify:['Shopify','shopify'],woo:['WooCommerce','woo'],wordpress:['WordPress (no WooCommerce found)','jsonld'],bigcommerce:['BigCommerce','jsonld'],magento:['Magento / Adobe Commerce','jsonld'],wix:['Wix','jsonld'],squarespace:['Squarespace','jsonld'],prestashop:['PrestaShop','jsonld'],custom:['a custom or headless site','jsonld'],unknown:['unknown','jsonld']}[r.platform];
+  $('plat').textContent=r.platform==='unknown'?'Pick the platform this page runs on.':`Detected platform: ${P[0]}. Showing the fix for it; the other tabs work too.`;
+  tab(P[1]);
+}
+
+const HOW={
+  shopify:'Save as snippets/agent-ready-product.liquid, render it in your product template with {% render \'agent-ready-product\' %}, and remove the theme\u2019s old Product JSON-LD. Set the shipping and returns values at the top to match the store\u2019s policy. Fill each variant\u2019s Barcode field for GTINs.',
+  woo:'WooCommerce already outputs Product data with price, stock and reviews. This filter adds what it leaves out: GTIN, brand, attributes, shipping and returns. Paste it into your child theme\u2019s functions.php or a small plugin, set the policy values, and fill the product\u2019s \u201cGTIN, UPC, EAN or ISBN\u201d field.',
+  jsonld:'Works on any platform. It is pre-filled with what this page already shows; replace every value in capitals. Add it inside a <script type="application/ld+json"> tag on the product page, generated per product by your template (BigCommerce, Magento, headless and custom sites), or through the site\u2019s custom code setting (Wix, Squarespace). Remove any older Product JSON-LD so agents don\u2019t see two versions.'
+};
+let cur='shopify';
+function tab(t){cur=t;document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===t));
+  $('liquid').hidden=t!=='shopify';$('woo').hidden=t!=='woo';$('jsonld').hidden=t!=='jsonld';$('howto').textContent=HOW[t]}
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.tab)));
+
+function jsonLd(f){
+  const or=(v,d)=>v!==''&&v!=null?v:d;
+  const o={'@context':'https://schema.org','@type':'Product',
+    name:or(f.name,'PRODUCT NAME'),
+    description:f.desc.length>=150?f.desc:'FACTUAL DESCRIPTION: MATERIALS, SIZE, FIT, WHAT IS INCLUDED',
+    image:[or(f.image,'https://YOURSITE/PRODUCT-IMAGE.jpg')],
+    sku:or(f.sku,'YOUR-SKU'),gtin:'GTIN BARCODE (EAN/UPC)',
+    brand:{'@type':'Brand',name:or(f.brand,'BRAND')},
+    url:or(f.url,'https://YOURSITE/PRODUCT-URL'),
+    additionalProperty:[{'@type':'PropertyValue',name:'OPTION NAME, E.G. SIZE',value:'OPTION VALUE'}],
+    offers:{'@type':'Offer',url:or(f.url,'https://YOURSITE/PRODUCT-URL'),price:or(String(f.price),'0.00'),priceCurrency:or(f.cur,'USD'),
+      availability:'https://schema.org/InStock',itemCondition:'https://schema.org/NewCondition',
+      shippingDetails:{'@type':'OfferShippingDetails',shippingRate:{'@type':'MonetaryAmount',value:'0.00',currency:or(f.cur,'USD')},
+        shippingDestination:{'@type':'DefinedRegion',addressCountry:'US'},
+        deliveryTime:{'@type':'ShippingDeliveryTime',handlingTime:{'@type':'QuantitativeValue',minValue:0,maxValue:1,unitCode:'DAY'},transitTime:{'@type':'QuantitativeValue',minValue:1,maxValue:5,unitCode:'DAY'}}},
+      hasMerchantReturnPolicy:{'@type':'MerchantReturnPolicy',applicableCountry:'US',returnPolicyCategory:'https://schema.org/MerchantReturnFiniteReturnWindow',merchantReturnDays:30,returnMethod:'https://schema.org/ReturnByMail',returnFees:'https://schema.org/FreeReturn'}}};
+  if(f.rating)o.aggregateRating={'@type':'AggregateRating',ratingValue:f.rating,reviewCount:or(f.count,'REVIEW COUNT')};
+  else o.aggregateRating={'@type':'AggregateRating',ratingValue:'AVERAGE RATING',reviewCount:'REVIEW COUNT'};
+  let s=JSON.stringify(o,null,2);
+  if(f.multi)s='// This product has variants: repeat the offer per variant, or use ProductGroup with hasVariant.\n'+s;
+  return s;
 }
 
 function fromText(s){
@@ -298,7 +363,7 @@ $('run').addEventListener('click',run);
 $('go').addEventListener('click',auditUrl);
 $('url').addEventListener('keydown',e=>{if(e.key==='Enter')auditUrl()});
 $('sample').addEventListener('click',()=>{$('src').value=$('sampleHtml').innerHTML.trim();render(audit({html:$('src').value}));$('note').textContent='Showing a sample page for a made-up store.'});
-$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('liquid').textContent);$('copy').textContent='Copied'}catch(e){$('copy').textContent='Select and copy manually'}setTimeout(()=>$('copy').textContent='Copy snippet',2000)});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($({shopify:'liquid',woo:'woo',jsonld:'jsonld'}[cur]).textContent.replace(/^\/\/.*\n/,''));$('copy').textContent='Copied'}catch(e){$('copy').textContent='Select and copy manually'}setTimeout(()=>$('copy').textContent='Copy snippet',2000)});
 
 const L=[
 "{%- comment -%} Agent-ready Product JSON-LD. Edit these to match your policy. {%- endcomment -%}",
@@ -374,6 +439,7 @@ const L=[
 "}",
 "</"+"script>"];
 $('liquid').textContent=L.join('\n');
+$('woo').textContent="<?php\n/**\n * Agent-ready additions to WooCommerce's Product structured data.\n * Child theme functions.php or a small plugin. Edit the policy values below.\n */\nadd_filter( 'woocommerce_structured_data_product', function ( $markup, $product ) {\n\t$country       = 'US';\n\t$ship_rate     = '0.00';\n\t$handling_days = 1;\n\t$transit_days  = 5;\n\t$return_days   = 30;\n\t$currency      = get_woocommerce_currency();\n\n\t// GTIN from WooCommerce's built-in \"GTIN, UPC, EAN or ISBN\" field (WooCommerce 9.2+).\n\tif ( method_exists( $product, 'get_global_unique_id' ) && $product->get_global_unique_id() ) {\n\t\t$markup['gtin'] = $product->get_global_unique_id();\n\t}\n\n\t// Brand: WooCommerce Brands if used, otherwise the site name.\n\t$brands = taxonomy_exists( 'product_brand' )\n\t\t? wp_get_post_terms( $product->get_id(), 'product_brand', array( 'fields' => 'names' ) )\n\t\t: array();\n\t$markup['brand'] = array(\n\t\t'@type' => 'Brand',\n\t\t'name'  => ! empty( $brands ) && ! is_wp_error( $brands ) ? $brands[0] : get_bloginfo( 'name' ),\n\t);\n\n\t// Attributes such as size and colour, so agents can pick a variant.\n\t$props = array();\n\tforeach ( $product->get_attributes() as $attribute ) {\n\t\tif ( ! $attribute->get_visible() ) {\n\t\t\tcontinue;\n\t\t}\n\t\t$props[] = array(\n\t\t\t'@type' => 'PropertyValue',\n\t\t\t'name'  => wc_attribute_label( $attribute->get_name() ),\n\t\t\t'value' => $product->get_attribute( $attribute->get_name() ),\n\t\t);\n\t}\n\tif ( $props ) {\n\t\t$markup['additionalProperty'] = $props;\n\t}\n\n\t$shipping = array(\n\t\t'@type'               => 'OfferShippingDetails',\n\t\t'shippingRate'        => array( '@type' => 'MonetaryAmount', 'value' => $ship_rate, 'currency' => $currency ),\n\t\t'shippingDestination' => array( '@type' => 'DefinedRegion', 'addressCountry' => $country ),\n\t\t'deliveryTime'        => array(\n\t\t\t'@type'        => 'ShippingDeliveryTime',\n\t\t\t'handlingTime' => array( '@type' => 'QuantitativeValue', 'minValue' => 0, 'maxValue' => $handling_days, 'unitCode' => 'DAY' ),\n\t\t\t'transitTime'  => array( '@type' => 'QuantitativeValue', 'minValue' => 1, 'maxValue' => $transit_days, 'unitCode' => 'DAY' ),\n\t\t),\n\t);\n\t$returns = array(\n\t\t'@type'                => 'MerchantReturnPolicy',\n\t\t'applicableCountry'    => $country,\n\t\t'returnPolicyCategory' => 'https://schema.org/MerchantReturnFiniteReturnWindow',\n\t\t'merchantReturnDays'   => $return_days,\n\t\t'returnMethod'         => 'https://schema.org/ReturnByMail',\n\t\t'returnFees'           => 'https://schema.org/FreeReturn',\n\t);\n\n\t// WooCommerce stores offers as a list; add shipping and returns to each.\n\tif ( ! empty( $markup['offers'] ) && is_array( $markup['offers'] ) ) {\n\t\tforeach ( $markup['offers'] as $i => $offer ) {\n\t\t\t$markup['offers'][ $i ]['shippingDetails']         = $shipping;\n\t\t\t$markup['offers'][ $i ]['hasMerchantReturnPolicy'] = $returns;\n\t\t}\n\t}\n\n\treturn $markup;\n}, 10, 2 );";
 let saved='';try{saved=localStorage.getItem('ar-src')||''}catch(e){}
 if(saved){$('src').value=saved;$('note').textContent='Your last pasted page.'}else $('src').value=$('sampleHtml').innerHTML.trim();
 render(audit(fromText($('src').value)));
